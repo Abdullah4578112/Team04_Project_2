@@ -28,3 +28,12 @@ def make_socket(bind_addr=None, timeout=0.2):
         sock.bind(bind_addr)
     sock.settimeout(timeout)
     return sock
+
+
+def pack_msg(msg_type, worker_id=0, task_id=0, attempt=0, ts_ms=0, payload=b""):
+    ver_type = (PROTOCOL_VERSION << 4) | (msg_type & 0x0F)
+    crc = zlib.crc32(payload) & 0xFFFFFFFF
+    header = struct.pack(HEADER_FMT, ver_type, attempt, worker_id, task_id, ts_ms, crc)
+    pkt = header + payload
+    assert len(pkt) <= 512, "Packet exceeds 512-byte limit"
+    return pkt
