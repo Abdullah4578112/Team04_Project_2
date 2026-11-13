@@ -37,3 +37,13 @@ def pack_msg(msg_type, worker_id=0, task_id=0, attempt=0, ts_ms=0, payload=b""):
     pkt = header + payload
     assert len(pkt) <= 512, "Packet exceeds 512-byte limit"
     return pkt
+
+
+def unpack_msg(data):
+    ver_type, attempt, worker_id, task_id, ts_ms, crc = struct.unpack(HEADER_FMT, data[:HEADER_SIZE])
+    payload = data[HEADER_SIZE:]
+    if (ver_type >> 4) != PROTOCOL_VERSION:
+        raise ValueError("Bad protocol version")
+    if (zlib.crc32(payload) & 0xFFFFFFFF) != crc:
+        raise ValueError("Bad payload checksum")
+    return ver_type & 0x0F, attempt, worker_id, task_id, ts_ms, payload
