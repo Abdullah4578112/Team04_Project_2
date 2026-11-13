@@ -58,3 +58,8 @@ def open_log(filepath):
     w = csv.writer(f)
     w.writerow(["time", "dir", "addr", "msg", "worker_id", "task_id", "attempt", "bytes"])
     return f, w
+
+
+def log_pkt(writer, direction, addr, msg_type, worker_id, task_id, attempt, nbytes):
+    writer.writerow([f"{time.time():.6f}", direction, f"{addr[0]}:{addr[1]}",
+                     MSG_NAMES[msg_type], worker_id, task_id, attempt, nbytes])
