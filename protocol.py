@@ -1,6 +1,8 @@
+import csv
 import os
 import socket
 import struct
+import time
 import zlib
 
 PROTOCOL_VERSION = 1
@@ -47,3 +49,12 @@ def unpack_msg(data):
     if (zlib.crc32(payload) & 0xFFFFFFFF) != crc:
         raise ValueError("Bad payload checksum")
     return ver_type & 0x0F, attempt, worker_id, task_id, ts_ms, payload
+
+
+def open_log(filepath):
+    if os.path.dirname(filepath):
+        os.makedirs(os.path.dirname(filepath), exist_ok=True)
+    f = open(filepath, "w", newline="", encoding="utf-8")
+    w = csv.writer(f)
+    w.writerow(["time", "dir", "addr", "msg", "worker_id", "task_id", "attempt", "bytes"])
+    return f, w
