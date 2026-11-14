@@ -29,6 +29,24 @@ def main():
     sock = make_socket(("127.0.0.1", args.port))
     log_file, log_w = open_log(os.path.join(args.log_dir, "packets_server.csv"))
 
+    
+    workers = {}
+    print(f"[Server] Listening on 127.0.0.1:{args.port}, waiting for {args.workers} workers...")
+    while len(workers) < args.workers:
+        try:
+            data, addr = sock.recvfrom(1024)
+        except (socket.timeout, ConnectionResetError, OSError):
+            continue
+        mtype, att, wid, tid, ts, _ = unpack_msg(data)
+        log_pkt(log_w, "RX", addr, mtype, wid, tid, att, len(data))
+        if mtype == MSG_WORKER_JOIN:
+            if addr not in workers:
+                workers[addr] = len(workers) + 1
+                print(f"[Server] Worker {workers[addr]} joined from {addr}")
+            ack = pack_msg(MSG_JOIN_ACK, worker_id=workers[addr], ts_ms=now_ms())
+            sock.sendto(ack, addr)
+            log_pkt(log_w, "TX", addr, MSG_JOIN_ACK, workers[addr], 0, 0, len(ack))
+
 
 if __name__ == "__main__":
     main()
