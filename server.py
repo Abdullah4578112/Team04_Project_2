@@ -47,6 +47,18 @@ def main():
             sock.sendto(ack, addr)
             log_pkt(log_w, "TX", addr, MSG_JOIN_ACK, workers[addr], 0, 0, len(ack))
 
+    
+    start = time.monotonic()
+    next_tid = 1
+    completed = 0
+
+    for addr, wid in workers.items():
+        if next_tid <= args.tasks:
+            pkt = pack_msg(MSG_TASK_DISPATCH, wid, next_tid, 1, now_ms(), struct.pack("!II", task_seeds[next_tid], 150))
+            sock.sendto(pkt, addr)
+            log_pkt(log_w, "TX", addr, MSG_TASK_DISPATCH, wid, next_tid, 1, len(pkt))
+            next_tid += 1
+
 
 if __name__ == "__main__":
     main()
