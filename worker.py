@@ -18,3 +18,16 @@ def solve_task(seed, count):
         if h < best_hash:
             best_nonce, best_hash = n, h
     return best_nonce, best_hash
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--port", type=int, default=9000)
+    p.add_argument("--name", default="worker1")
+    p.add_argument("--log-dir", default="logs")
+    args = p.parse_args()
+
+    t0 = time.monotonic()
+    now_ms = lambda: int((time.monotonic() - t0) * 1000)
+    server = ("127.0.0.1", args.port)
+    sock = make_socket()
