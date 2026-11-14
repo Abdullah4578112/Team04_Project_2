@@ -21,6 +21,14 @@ def main():
     p.add_argument("--log-dir", default="logs")
     args = p.parse_args()
 
+    t0 = time.monotonic()
+    now_ms = lambda: int((time.monotonic() - t0) * 1000)
+    rng = random.Random(args.seed)
+    task_seeds = {tid: rng.randint(1, 0xFFFFFFFF) for tid in range(1, args.tasks + 1)}
+
+    sock = make_socket(("127.0.0.1", args.port))
+    log_file, log_w = open_log(os.path.join(args.log_dir, "packets_server.csv"))
+
 
 if __name__ == "__main__":
     main()
