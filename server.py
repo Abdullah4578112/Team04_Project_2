@@ -77,6 +77,22 @@ def main():
                 log_pkt(log_w, "TX", addr, MSG_TASK_DISPATCH, wid, next_tid, 1, len(pkt))
                 next_tid += 1
 
+    total_ms = (time.monotonic() - start) * 1000
+    print(f"[Server] Done! {completed}/{args.tasks} tasks completed in {total_ms:.2f} ms")
+
+    for addr, wid in workers.items():
+        pkt = pack_msg(MSG_SHUTDOWN, wid, 0, 0, now_ms())
+        sock.sendto(pkt, addr)
+        log_pkt(log_w, "TX", addr, MSG_SHUTDOWN, wid, 0, 0, len(pkt))
+
+    with open(os.path.join(args.log_dir, "server_metrics.csv"), "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["seed", "completed_tasks", "total_completion_time_ms"])
+        w.writerow([args.seed, completed, f"{total_ms:.3f}"])
+
+    log_file.close()
+    sock.close()
+
 
 if __name__ == "__main__":
     main()
