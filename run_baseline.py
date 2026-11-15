@@ -18,3 +18,10 @@ def main():
     log_dir = os.path.join("logs", f"baseline_{datetime.now().strftime('%Y%m%d_%H%M%S')}_seed{args.seed}")
     os.makedirs(log_dir, exist_ok=True)
     py = sys.executable
+
+    srv = subprocess.Popen([py, "server.py", "--port", str(args.port), "--tasks", str(args.tasks),
+                            "--workers", str(args.workers), "--seed", str(args.seed), "--log-dir", log_dir])
+    time.sleep(0.3)
+    workers = [subprocess.Popen([py, "worker.py", "--port", str(args.port),
+                                 "--name", f"worker{i}", "--log-dir", log_dir])
+               for i in range(1, args.workers + 1)]
