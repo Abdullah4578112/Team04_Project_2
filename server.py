@@ -59,6 +59,24 @@ def main():
             log_pkt(log_w, "TX", addr, MSG_TASK_DISPATCH, wid, next_tid, 1, len(pkt))
             next_tid += 1
 
+    while completed < args.tasks:
+        try:
+            data, addr = sock.recvfrom(1024)
+        except (socket.timeout, ConnectionResetError, OSError):
+            continue
+        mtype, att, wid, tid, ts, _ = unpack_msg(data)
+        log_pkt(log_w, "RX", addr, mtype, wid, tid, att, len(data))
+        if mtype == MSG_TASK_RESULT:
+            completed += 1
+            ack = pack_msg(MSG_ACK_RESULT, wid, tid, att, now_ms())
+            sock.sendto(ack, addr)
+            log_pkt(log_w, "TX", addr, MSG_ACK_RESULT, wid, tid, att, len(ack))
+            if next_tid <= args.tasks:
+                pkt = pack_msg(MSG_TASK_DISPATCH, wid, next_tid, 1, now_ms(), struct.pack("!II", task_seeds[next_tid], 150))
+                sock.sendto(pkt, addr)
+                log_pkt(log_w, "TX", addr, MSG_TASK_DISPATCH, wid, next_tid, 1, len(pkt))
+                next_tid += 1
+
 
 if __name__ == "__main__":
     main()
