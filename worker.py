@@ -46,3 +46,33 @@ def main():
         mtype, att, wid, tid, ts, _ = unpack_msg(data)
         log_pkt(log_w, "RX", addr, mtype, wid, tid, att, len(data))
         if mtype == MSG_JOIN_ACK:
+            worker_id = wid
+            print(f"[{args.name}] Joined as Worker {worker_id}")
+
+    
+    done = 0
+    while True:
+        try:
+            data, addr = sock.recvfrom(1024)
+        except (socket.timeout, ConnectionResetError, OSError):
+            continue
+        mtype, att, wid, tid, ts, payload = unpack_msg(data)
+        log_pkt(log_w, "RX", addr, mtype, wid, tid, att, len(data))
+
+        if mtype == MSG_SHUTDOWN:
+            print(f"[{args.name}] Shutdown. Tasks solved: {done}")
+            break
+        elif mtype == MSG_TASK_DISPATCH:
+            seed, count = struct.unpack("!II", payload)
+            nonce, hval = solve_task(seed, count)
+            res = pack_msg(MSG_TASK_RESULT, worker_id, tid, att, now_ms(), struct.pack("!II", nonce, hval))
+            sock.sendto(res, server)
+            log_pkt(log_w, "TX", server, MSG_TASK_RESULT, worker_id, tid, att, len(res))
+            done += 1
+
+    log_file.close()
+    sock.close()
+
+
+if __name__ == "__main__":
+    main()
