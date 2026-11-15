@@ -31,3 +31,18 @@ def main():
     now_ms = lambda: int((time.monotonic() - t0) * 1000)
     server = ("127.0.0.1", args.port)
     sock = make_socket()
+    log_file, log_w = open_log(os.path.join(args.log_dir, f"packets_{args.name}.csv"))
+
+    
+    worker_id = 0
+    while worker_id == 0:
+        join_pkt = pack_msg(MSG_WORKER_JOIN, ts_ms=now_ms())
+        sock.sendto(join_pkt, server)
+        log_pkt(log_w, "TX", server, MSG_WORKER_JOIN, 0, 0, 0, len(join_pkt))
+        try:
+            data, addr = sock.recvfrom(1024)
+        except (socket.timeout, ConnectionResetError, OSError):
+            continue
+        mtype, att, wid, tid, ts, _ = unpack_msg(data)
+        log_pkt(log_w, "RX", addr, mtype, wid, tid, att, len(data))
+        if mtype == MSG_JOIN_ACK:
