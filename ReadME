@@ -1,0 +1,26 @@
+TEAM04(RJDAP) — Project 2: Distributed Fleet Defense (Phase 1 Prototype)
+========================================================================
+
+Team Members
+------------
+- Abdullah Mohamed Ibrahim (24P0002)
+- Eyad Amr Mostafa (24P0007)
+- Philopater Ghaleb Assaad Zaki Assaad (24P0197)
+- Abdelaziz Gamal Mohamed Hammad Al Azab (24P0202)
+- Ahmed Mohamed Ali Abdelhamed Abdelrahim (24P0021)
+
+Automated Run ('Baseline local': 1 Server + 4 Workers, 1,000 Tasks)
+-------------------------------------------------------------------
+    python run_baseline.py
+
+Logs & Output
+-------------
+All packet logs and completion metrics will be saved under:
+    logs/baseline_<timestamp>_seed<seed>/
+      - packets_server.csv
+      - packets_worker1.csv ... packets_worker4.csv
+      - server_metrics.csv
+
+Phase 1 Demo Video Link (Anyone with the link can view)
+-------------------------------------------------------
+https://drive.google.com/drive/folders/1E4qKCsD4JPzF_xnqk_rbPtyS9SMPhleU?usp=sharing
