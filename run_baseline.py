@@ -25,3 +25,14 @@ def main():
     workers = [subprocess.Popen([py, "worker.py", "--port", str(args.port),
                                  "--name", f"worker{i}", "--log-dir", log_dir])
                for i in range(1, args.workers + 1)]
+
+    srv.wait()
+    for w in workers:
+        w.wait()
+
+    with open(os.path.join(log_dir, "server_metrics.csv"), encoding="utf-8") as f:
+        print("\n=== Baseline Result ===", list(csv.DictReader(f))[0])
+
+
+if __name__ == "__main__":
+    main()
