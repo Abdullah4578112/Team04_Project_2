@@ -40,3 +40,13 @@ ACK_DUPLICATE = 2
 
 def now_ms(t0: float = 0.0) -> int:
     return int((time.monotonic() - t0) * 1000) & 0xFFFFFFFF
+
+
+def create_udp_socket(bind_addr=None, timeout: float = 0.05) -> socket.socket:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    if os.name != "nt":
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    if bind_addr is not None:
+        sock.bind(bind_addr)
+    sock.settimeout(timeout)
+    return sock
