@@ -50,3 +50,34 @@ def create_udp_socket(bind_addr=None, timeout: float = 0.05) -> socket.socket:
         sock.bind(bind_addr)
     sock.settimeout(timeout)
     return sock
+
+
+def pack_packet(
+    msg_type: int,
+    worker_id: int = 0,
+    task_id: int = 0,
+    attempt_num: int = 0,
+    flags: int = 0,
+    frag_idx: int = 0,
+    frag_total: int = 1,
+    timestamp_ms: int = 0,
+    payload: bytes = b"",
+) -> bytes:
+    if len(payload) > MAX_PAYLOAD_SIZE:
+        raise ValueError(f"Payload {len(payload)} exceeds {MAX_PAYLOAD_SIZE} bytes")
+    ver_type = ((PROTOCOL_VERSION & 0x0F) << 4) | (msg_type & 0x0F)
+    attempt_flags = ((attempt_num & 0x0F) << 4) | (flags & 0x0F)
+    checksum = zlib.crc32(payload) & 0xFFFFFFFF
+    header = struct.pack(
+        HEADER_FMT,
+        ver_type,
+        attempt_flags,
+        worker_id & 0xFFFF,
+        task_id & 0xFFFFFFFF,
+        frag_idx & 0xFF,
+        frag_total & 0xFF,
+        len(payload) & 0xFFFF,
+        timestamp_ms & 0xFFFFFFFF,
+        checksum,
+    )
+    return header + payload
