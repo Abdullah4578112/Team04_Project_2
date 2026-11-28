@@ -128,3 +128,51 @@ def pack_fragments(
             )
         )
     return packets
+
+
+def unpack_packet(data: bytes):
+    if len(data) < HEADER_SIZE:
+        return None, "SHORT_PACKET"
+
+    (
+        ver_type,
+        attempt_flags,
+        worker_id,
+        task_id,
+        frag_idx,
+        frag_total,
+        payload_len,
+        timestamp_ms,
+        checksum,
+    ) = struct.unpack(HEADER_FMT, data[:HEADER_SIZE])
+
+    version = (ver_type >> 4) & 0x0F
+    msg_type = ver_type & 0x0F
+    attempt_num = (attempt_flags >> 4) & 0x0F
+    flags = attempt_flags & 0x0F
+
+    if version != PROTOCOL_VERSION:
+        return None, "BAD_VERSION"
+
+    payload = data[HEADER_SIZE:]
+    if len(payload) != payload_len:
+        return None, "LEN_MISMATCH"
+
+    if (zlib.crc32(payload) & 0xFFFFFFFF) != checksum:
+        return None, "BAD_CHECKSUM"
+
+    return {
+        "version": version,
+        "msg_type": msg_type,
+        "msg_name": MSG_NAMES.get(msg_type, f"UNKNOWN_{msg_type}"),
+        "attempt_num": attempt_num,
+        "flags": flags,
+        "worker_id": worker_id,
+        "task_id": task_id,
+        "frag_idx": frag_idx,
+        "frag_total": frag_total,
+        "payload_len": payload_len,
+        "timestamp_ms": timestamp_ms,
+        "checksum": checksum,
+        "payload": payload,
+    }, None
