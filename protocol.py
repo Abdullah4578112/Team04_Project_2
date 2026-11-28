@@ -81,3 +81,50 @@ def pack_packet(
         checksum,
     )
     return header + payload
+
+
+def pack_fragments(
+    msg_type: int,
+    worker_id: int = 0,
+    task_id: int = 0,
+    attempt_num: int = 0,
+    flags: int = 0,
+    timestamp_ms: int = 0,
+    payload: bytes = b"",
+) -> list:
+    if len(payload) <= MAX_PAYLOAD_SIZE:
+        return [
+            pack_packet(
+                msg_type=msg_type,
+                worker_id=worker_id,
+                task_id=task_id,
+                attempt_num=attempt_num,
+                flags=flags,
+                frag_idx=0,
+                frag_total=1,
+                timestamp_ms=timestamp_ms,
+                payload=payload,
+            )
+        ]
+
+    chunks = [payload[i : i + MAX_PAYLOAD_SIZE] for i in range(0, len(payload), MAX_PAYLOAD_SIZE)]
+    total = len(chunks)
+    packets = []
+    for idx, chunk in enumerate(chunks):
+        fflags = flags | FLAG_FRAG
+        if idx < total - 1:
+            fflags |= FLAG_MF
+        packets.append(
+            pack_packet(
+                msg_type=msg_type,
+                worker_id=worker_id,
+                task_id=task_id,
+                attempt_num=attempt_num,
+                flags=fflags,
+                frag_idx=idx,
+                frag_total=total,
+                timestamp_ms=timestamp_ms,
+                payload=chunk,
+            )
+        )
+    return packets
