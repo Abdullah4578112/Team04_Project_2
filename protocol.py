@@ -1,6 +1,8 @@
+import csv
 import os
 import socket
 import struct
+import threading
 import time
 import zlib
 
@@ -204,3 +206,39 @@ class FragmentReassembler:
         for k in stale:
             del self._buffers[k]
         return None
+
+
+class PacketLogger:
+    def __init__(self, filepath: str):
+        d = os.path.dirname(filepath)
+        if d:
+            os.makedirs(d, exist_ok=True)
+        self._lock = threading.Lock()
+        self._file = open(filepath, "w", newline="", encoding="utf-8")
+        self._writer = csv.writer(self._file)
+        self._writer.writerow([
+            "wall_time", "direction", "peer_addr", "msg_type", "worker_id",
+            "task_id", "attempt_num", "frag", "payload_len", "pkt_timestamp_ms", "status",
+        ])
+
+    def log(self, direction: str, peer_addr, pkt: dict, status: str = "OK"):
+        addr_str = f"{peer_addr[0]}:{peer_addr[1]}" if peer_addr else "-"
+        with self._lock:
+            self._writer.writerow([
+                f"{time.time():.6f}",
+                direction,
+                addr_str,
+                pkt.get("msg_name", "-"),
+                pkt.get("worker_id", 0),
+                pkt.get("task_id", 0),
+                pkt.get("attempt_num", 0),
+                f"{pkt.get('frag_idx', 0)}/{pkt.get('frag_total', 1)}",
+                pkt.get("payload_len", 0),
+                pkt.get("timestamp_ms", 0),
+                status,
+            ])
+
+    def close(self):
+        with self._lock:
+            self._file.flush()
+            self._file.close()
