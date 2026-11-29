@@ -176,3 +176,31 @@ def unpack_packet(data: bytes):
         "checksum": checksum,
         "payload": payload,
     }, None
+
+
+class FragmentReassembler:
+    def __init__(self, ttl_sec: float = 5.0):
+        self._buffers = {}
+        self._ttl_sec = ttl_sec
+
+    def add(self, pkt: dict):
+        if pkt["frag_total"] <= 1 and not (pkt["flags"] & FLAG_FRAG):
+            return pkt["payload"]
+        now = time.monotonic()
+        key = (pkt["msg_type"], pkt["worker_id"], pkt["task_id"], pkt["attempt_num"])
+        entry = self._buffers.setdefault(
+            key, {"total": pkt["frag_total"], "parts": {}, "ts": now}
+        )
+        entry["parts"][pkt["frag_idx"]] = pkt["payload"]
+        entry["ts"] = now
+
+        if len(entry["parts"]) == entry["total"]:
+            ordered = [entry["parts"][i] for i in range(entry["total"]) if i in entry["parts"]]
+            if len(ordered) == entry["total"]:
+                del self._buffers[key]
+                return b"".join(ordered)
+
+        stale = [k for k, v in self._buffers.items() if now - v["ts"] > self._ttl_sec]
+        for k in stale:
+            del self._buffers[k]
+        return None
