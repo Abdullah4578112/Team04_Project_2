@@ -95,3 +95,17 @@ class RJDAPServer:
             pkt, _ = unpack_packet(raw)
             if pkt:
                 self.logger.log("TX", addr, pkt, "OK")
+
+    def _update_rto(self, sample_rtt: float):
+        if sample_rtt <= 0 or sample_rtt > 5.0:
+            return
+        if not self.rtt_initialized:
+            self.srtt = sample_rtt
+            self.rttvar = sample_rtt / 2.0
+            self.rtt_initialized = True
+        else:
+            alpha, beta = 0.125, 0.25
+            self.rttvar = (1.0 - beta) * self.rttvar + beta * abs(self.srtt - sample_rtt)
+            self.srtt = (1.0 - alpha) * self.srtt + alpha * sample_rtt
+        rto = self.srtt + 4.0 * self.rttvar
+        self.rto_sec = max(self.min_rto_sec, min(self.max_rto_sec, rto))
