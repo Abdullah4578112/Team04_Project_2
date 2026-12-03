@@ -109,3 +109,85 @@ class RJDAPServer:
             self.srtt = (1.0 - alpha) * self.srtt + alpha * sample_rtt
         rto = self.srtt + 4.0 * self.rttvar
         self.rto_sec = max(self.min_rto_sec, min(self.max_rto_sec, rto))
+
+    def _handle_packet(self, data: bytes, addr):
+        pkt, err = unpack_packet(data)
+        if err:
+            self.logger.log("RX", addr, {"msg_name": "INVALID", "payload_len": len(data)}, err)
+            return
+
+        self.packets_recv += 1
+        self.logger.log("RX", addr, pkt, "OK")
+        payload = self.reassembler.add(pkt)
+        if payload is None:
+            return
+
+        mtype = pkt["msg_type"]
+        now = time.monotonic()
+
+        with self.lock:
+            if mtype == MSG_WORKER_JOIN:
+                if addr in self.addr_to_worker:
+                    wid = self.addr_to_worker[addr]
+                else:
+                    wid = self.next_worker_id
+                    self.next_worker_id += 1
+                    self.addr_to_worker[addr] = wid
+                    self.workers[wid] = WorkerInfo(wid, addr)
+                    print(f"[Server] Worker {wid} joined from {addr}")
+
+                self.workers[wid].last_seen = now
+                ack_payload = struct.pack("!QH", self.t0_epoch_ms, int(self.rto_sec * 1000))
+                self._send_packet(addr, MSG_JOIN_ACK, worker_id=wid, payload=ack_payload)
+
+            elif mtype == MSG_HEARTBEAT:
+                wid = pkt["worker_id"]
+                if wid in self.workers:
+                    w = self.workers[wid]
+                    w.last_seen = now
+                    if w.status == "COOLDOWN" or ((pkt["flags"] & FLAG_READY) and w.current_task is None and w.status != "DEAD"):
+                        w.status = "IDLE"
+                    if self.completed_count >= self.args.tasks:
+                        self._send_packet(addr, MSG_SHUTDOWN, worker_id=wid)
+
+            elif mtype == MSG_TASK_RESULT:
+                wid = pkt["worker_id"]
+                tid = pkt["task_id"]
+                att = pkt["attempt_num"]
+
+                if wid in self.workers:
+                    w = self.workers[wid]
+                    w.last_seen = now
+                    if w.current_task == tid:
+                        w.current_task = None
+                        w.status = "IDLE"
+                    elif w.status == "COOLDOWN":
+                        w.status = "IDLE"
+
+                task = self.tasks.get(tid)
+                if task is None:
+                    return
+
+                if task.state == TaskState.COMPLETED:
+                    self.duplicate_results_dropped += 1
+                    self.logger.log("INFO", addr, pkt, "DUPLICATE_DROPPED")
+                    self._send_packet(
+                        addr, MSG_ACK_RESULT, worker_id=wid, task_id=tid,
+                        attempt_num=att, payload=struct.pack("!B", ACK_DUPLICATE),
+                    )
+                else:
+                    if len(payload) < 8:
+                        return
+                    best_nonce, best_hash = struct.unpack("!II", payload[:8])
+                    task.state = TaskState.COMPLETED
+                    task.result = (best_nonce, best_hash)
+                    self.completed_count += 1
+                    if wid in self.workers:
+                        self.workers[wid].tasks_done += 1
+                    if task.assigned_worker == wid and task.attempts == att:
+                        self._update_rto(now - task.dispatch_time)
+
+                    self._send_packet(
+                        addr, MSG_ACK_RESULT, worker_id=wid, task_id=tid,
+                        attempt_num=att, payload=struct.pack("!B", ACK_ACCEPTED),
+                    )
