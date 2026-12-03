@@ -43,3 +43,55 @@ class WorkerInfo:
         self.current_task = None
         self.last_seen = time.monotonic()
         self.tasks_done = 0
+
+
+class RJDAPServer:
+    def __init__(self, args):
+        self.args = args
+        self.t0 = time.monotonic()
+        self.t0_epoch_ms = int(time.time() * 1000)
+        self.sock = create_udp_socket((args.host, args.port), timeout=0.05)
+        self.logger = PacketLogger(os.path.join(args.log_dir, "packets_server.csv"))
+        self.reassembler = FragmentReassembler()
+        self.lock = threading.Lock()
+        self.running = True
+
+        self.min_rto_sec = args.rto_ms / 1000.0
+        self.max_rto_sec = 0.60
+        self.rto_sec = self.min_rto_sec
+        self.srtt = 0.0
+        self.rttvar = 0.0
+        self.rtt_initialized = False
+        self.worker_dead_sec = 0.80
+
+        self.reassigned_task_count = 0
+        self.duplicate_results_dropped = 0
+        self.completed_count = 0
+        self.packets_sent = 0
+        self.packets_recv = 0
+
+        rng = random.Random(args.seed)
+        self.tasks = {}
+        self.pending_queue = deque()
+        for tid in range(1, args.tasks + 1):
+            t_seed = rng.randint(1, 0xFFFFFFFF)
+            self.tasks[tid] = Task(tid, 0, args.nonce_count, t_seed, 0xFFFFFFFF)
+            self.pending_queue.append(tid)
+
+        self.workers = {}
+        self.addr_to_worker = {}
+        self.next_worker_id = 1
+        self.work_started_at = None
+
+    def _send_packet(self, addr, msg_type, worker_id=0, task_id=0, attempt_num=0, flags=0, payload=b""):
+        ts = now_ms(self.t0)
+        frags = pack_fragments(
+            msg_type=msg_type, worker_id=worker_id, task_id=task_id,
+            attempt_num=attempt_num, flags=flags, timestamp_ms=ts, payload=payload,
+        )
+        for raw in frags:
+            self.sock.sendto(raw, addr)
+            self.packets_sent += 1
+            pkt, _ = unpack_packet(raw)
+            if pkt:
+                self.logger.log("TX", addr, pkt, "OK")
