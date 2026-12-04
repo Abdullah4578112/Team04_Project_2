@@ -1,0 +1,20 @@
+TEAM04-RJDAP Phase 2 netem Commands (Linux interface: lo)
+=========================================================
+
+1. Baseline (LAN):
+   (none)
+
+2. Worker Crash:
+   (none; Client 1 is hard-killed mid-execution with SIGKILL)
+
+3. Severe Loss (10% packet loss):
+   sudo tc qdisc add dev lo root netem loss 10%
+
+4. Delayed ACKs (150 ms delay on Server outbound UDP port 9000):
+   sudo tc qdisc add dev lo root handle 1: prio bands 3
+   sudo tc qdisc add dev lo parent 1:3 handle 30: netem delay 150ms
+   sudo tc filter add dev lo protocol ip parent 1:0 prio 3 u32 \
+       match ip protocol 17 0xff match ip sport 9000 0xffff flowid 1:3
+
+5. Cleanup / Remove qdisc:
+   sudo tc qdisc del dev lo root
