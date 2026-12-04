@@ -191,3 +191,13 @@ class RJDAPServer:
                         addr, MSG_ACK_RESULT, worker_id=wid, task_id=tid,
                         attempt_num=att, payload=struct.pack("!B", ACK_ACCEPTED),
                     )
+
+    def _recv_loop(self):
+        while self.running:
+            try:
+                data, addr = self.sock.recvfrom(2048)
+                self._handle_packet(data, addr)
+            except socket.timeout:
+                continue
+            except (ConnectionResetError, OSError):
+                continue
