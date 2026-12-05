@@ -282,3 +282,49 @@ class RJDAPServer:
 
         self._write_metrics(total_ms)
         self.running = False
+
+    def _write_metrics(self, total_ms: float):
+        path = os.path.join(self.args.log_dir, "server_metrics.csv")
+        with open(path, "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow([
+                "seed", "num_tasks", "completed_tasks", "total_completion_time_ms",
+                "reassigned_task_count", "duplicate_results_dropped",
+                "packets_sent", "packets_recv", "final_rto_ms",
+            ])
+            w.writerow([
+                self.args.seed, self.args.tasks, self.completed_count, f"{total_ms:.3f}",
+                self.reassigned_task_count, self.duplicate_results_dropped,
+                self.packets_sent, self.packets_recv, f"{self.rto_sec * 1000.0:.2f}",
+            ])
+
+    def run(self):
+        rx = threading.Thread(target=self._recv_loop, daemon=True)
+        rx.start()
+        try:
+            self._dispatch_and_monitor()
+        finally:
+            self.running = False
+            rx.join(timeout=1.0)
+            self.logger.close()
+            self.sock.close()
+
+
+def main():
+    p = argparse.ArgumentParser(description="TEAM04-RJDAP Server")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=9000)
+    p.add_argument("--tasks", type=int, default=1000)
+    p.add_argument("--min-workers", type=int, default=4)
+    p.add_argument("--nonce-count", type=int, default=150)
+    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--rto-ms", type=int, default=200)
+    p.add_argument("--frag-every", type=int, default=100)
+    p.add_argument("--log-dir", default="logs")
+    args = p.parse_args()
+
+    RJDAPServer(args).run()
+
+
+if __name__ == "__main__":
+    main()
