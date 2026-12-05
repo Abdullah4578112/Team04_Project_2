@@ -201,3 +201,84 @@ class RJDAPServer:
                 continue
             except (ConnectionResetError, OSError):
                 continue
+
+    def _dispatch_and_monitor(self):
+        print(f"[Server] Listening on {self.args.host}:{self.args.port}, waiting for {self.args.min_workers} workers...")
+        while self.running:
+            with self.lock:
+                if len(self.workers) >= self.args.min_workers:
+                    break
+            time.sleep(0.02)
+
+        with self.lock:
+            self.work_started_at = time.monotonic()
+        print(f"[Server] {len(self.workers)} workers ready. Dispatching {self.args.tasks} tasks...")
+
+        while self.running:
+            now = time.monotonic()
+            with self.lock:
+                if self.completed_count >= self.args.tasks:
+                    break
+
+                for tid, task in self.tasks.items():
+                    if task.state == TaskState.IN_FLIGHT:
+                        w = self.workers.get(task.assigned_worker)
+                        worker_dead = w is not None and (now - w.last_seen > self.worker_dead_sec)
+                        if (now - task.dispatch_time > self.rto_sec) or worker_dead:
+                            self.reassigned_task_count += 1
+                            if w is not None:
+                                w.current_task = None
+                                w.status = "DEAD" if worker_dead else "COOLDOWN"
+                            task.state = TaskState.PENDING
+                            task.assigned_worker = None
+                            self.pending_queue.appendleft(tid)
+
+                for w in self.workers.values():
+                    if w.status == "BUSY" and w.current_task is not None:
+                        ct = self.tasks.get(w.current_task)
+                        if ct is None or ct.state != TaskState.IN_FLIGHT or ct.assigned_worker != w.worker_id:
+                            w.current_task = None
+                            w.status = "IDLE"
+
+                for wid, w in self.workers.items():
+                    if w.status == "IDLE" and self.pending_queue:
+                        while self.pending_queue:
+                            tid = self.pending_queue.popleft()
+                            task = self.tasks[tid]
+                            if task.state == TaskState.PENDING:
+                                task.state = TaskState.IN_FLIGHT
+                                task.attempts += 1
+                                task.assigned_worker = wid
+                                task.dispatch_time = now
+                                w.status = "BUSY"
+                                w.current_task = tid
+
+                                payload = struct.pack(
+                                    "!IIII", task.nonce_start, task.nonce_count, task.seed, task.mask
+                                )
+                                if self.args.frag_every > 0 and (tid % self.args.frag_every == 0):
+                                    payload += b"\xAB" * 600
+
+                                self._send_packet(
+                                    w.addr, MSG_TASK_DISPATCH, worker_id=wid,
+                                    task_id=tid, attempt_num=min(15, task.attempts), payload=payload,
+                                )
+                                break
+            time.sleep(0.002)
+
+        total_ms = (time.monotonic() - self.work_started_at) * 1000.0
+        print(
+            f"[Server] Complete! Tasks={self.completed_count}/{self.args.tasks}, "
+            f"Time={total_ms:.2f} ms, Reassigned={self.reassigned_task_count}, "
+            f"DuplicatesDropped={self.duplicate_results_dropped}"
+        )
+
+        for _ in range(5):
+            with self.lock:
+                for wid, w in self.workers.items():
+                    if w.status != "DEAD":
+                        self._send_packet(w.addr, MSG_SHUTDOWN, worker_id=wid)
+            time.sleep(0.03)
+
+        self._write_metrics(total_ms)
+        self.running = False
