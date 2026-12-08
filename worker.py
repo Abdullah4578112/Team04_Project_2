@@ -1,78 +1,65 @@
 import argparse
+import csv
 import hashlib
 import os
+import random
 import socket
 import struct
 import time
+from collections import deque
 
 from protocol import (
-    MSG_JOIN_ACK, MSG_SHUTDOWN, MSG_TASK_DISPATCH, MSG_TASK_RESULT,
-    MSG_WORKER_JOIN, log_pkt, make_socket, open_log, pack_msg, unpack_msg,
+    FLAG_READY, MSG_ACK_RESULT, MSG_HEARTBEAT, MSG_JOIN_ACK, MSG_SHUTDOWN,
+    MSG_TASK_DISPATCH, MSG_TASK_RESULT, MSG_WORKER_JOIN, FragmentReassembler,
+    PacketLogger, create_udp_socket, now_ms, pack_fragments, unpack_packet,
 )
 
 
-def solve_task(seed, count):
-    best_nonce, best_hash = 0, 0xFFFFFFFF
-    for n in range(count):
-        h = struct.unpack("!I", hashlib.sha256(f"{seed}:{n}".encode()).digest()[:4])[0]
-        if h < best_hash:
-            best_nonce, best_hash = n, h
+def execute_compute_task(nonce_start: int, nonce_count: int, seed: int, mask: int):
+    best_nonce = nonce_start
+    best_hash = 0xFFFFFFFF
+    for n in range(nonce_start, nonce_start + nonce_count):
+        digest = hashlib.sha256(f"{seed}:{n}".encode("ascii")).digest()
+        val = struct.unpack("!I", digest[:4])[0] & mask
+        if val < best_hash:
+            best_hash = val
+            best_nonce = n
     return best_nonce, best_hash
 
 
-def main():
-    p = argparse.ArgumentParser()
-    p.add_argument("--port", type=int, default=9000)
-    p.add_argument("--name", default="worker1")
-    p.add_argument("--log-dir", default="logs")
-    args = p.parse_args()
+class RJDAPWorker:
+    def __init__(self, server_host: str, server_port: int, name: str, seed: int, log_dir: str):
+        self.server_addr = (server_host, server_port)
+        self.name = name
+        self.seed = seed
+        self.log_dir = log_dir
 
-    t0 = time.monotonic()
-    now_ms = lambda: int((time.monotonic() - t0) * 1000)
-    server = ("127.0.0.1", args.port)
-    sock = make_socket()
-    log_file, log_w = open_log(os.path.join(args.log_dir, f"packets_{args.name}.csv"))
+        self.t0 = time.monotonic()
+        self.sock = create_udp_socket(timeout=0.02)
+        self.reassembler = FragmentReassembler()
+        self.logger = PacketLogger(os.path.join(log_dir, f"packets_{name}.csv"))
 
-    
-    worker_id = 0
-    while worker_id == 0:
-        join_pkt = pack_msg(MSG_WORKER_JOIN, ts_ms=now_ms())
-        sock.sendto(join_pkt, server)
-        log_pkt(log_w, "TX", server, MSG_WORKER_JOIN, 0, 0, 0, len(join_pkt))
-        try:
-            data, addr = sock.recvfrom(1024)
-        except (socket.timeout, ConnectionResetError, OSError):
-            continue
-        mtype, att, wid, tid, ts, _ = unpack_msg(data)
-        log_pkt(log_w, "RX", addr, mtype, wid, tid, att, len(data))
-        if mtype == MSG_JOIN_ACK:
-            worker_id = wid
-            print(f"[{args.name}] Joined as Worker {worker_id}")
+        self.worker_id = 0
+        self.rto_ms = 200
+        self.ack_srtt = 0.0
+        self.ack_rttvar = 0.0
+        self.ack_rtt_init = False
+        self.ack_timeout = 0.22
+        self.running = True
+        self.tasks_executed = 0
+        self.compute_time_sec = 0.0
+        self.session_start = time.monotonic()
+        self.last_server_rx = time.monotonic()
+        self.completed_cache = {}
+        self.queued_dispatch = deque()
 
-    
-    done = 0
-    while True:
-        try:
-            data, addr = sock.recvfrom(1024)
-        except (socket.timeout, ConnectionResetError, OSError):
-            continue
-        mtype, att, wid, tid, ts, payload = unpack_msg(data)
-        log_pkt(log_w, "RX", addr, mtype, wid, tid, att, len(data))
-
-        if mtype == MSG_SHUTDOWN:
-            print(f"[{args.name}] Shutdown. Tasks solved: {done}")
-            break
-        elif mtype == MSG_TASK_DISPATCH:
-            seed, count = struct.unpack("!II", payload)
-            nonce, hval = solve_task(seed, count)
-            res = pack_msg(MSG_TASK_RESULT, worker_id, tid, att, now_ms(), struct.pack("!II", nonce, hval))
-            sock.sendto(res, server)
-            log_pkt(log_w, "TX", server, MSG_TASK_RESULT, worker_id, tid, att, len(res))
-            done += 1
-
-    log_file.close()
-    sock.close()
-
-
-if __name__ == "__main__":
-    main()
+    def _send(self, msg_type: int, task_id: int = 0, attempt_num: int = 0, flags: int = 0, payload: bytes = b""):
+        frags = pack_fragments(
+            msg_type=msg_type, worker_id=self.worker_id, task_id=task_id,
+            attempt_num=attempt_num, flags=flags, timestamp_ms=now_ms(self.t0), payload=payload,
+        )
+        for raw in frags:
+            self.sock.sendto(raw, self.server_addr)
+            pkt, _ = unpack_packet(raw)
+            if pkt:
+                self.logger.log("TX", self.server_addr, pkt, "OK")
