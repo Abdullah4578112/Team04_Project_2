@@ -63,3 +63,35 @@ class RJDAPWorker:
             pkt, _ = unpack_packet(raw)
             if pkt:
                 self.logger.log("TX", self.server_addr, pkt, "OK")
+
+    def _recv_one(self):
+        try:
+            data, addr = self.sock.recvfrom(2048)
+        except (socket.timeout, ConnectionResetError, OSError):
+            return None
+
+        pkt, err = unpack_packet(data)
+        if err:
+            self.logger.log("RX", addr, {"msg_name": "INVALID", "payload_len": len(data)}, err)
+            return None
+
+        self.logger.log("RX", addr, pkt, "OK")
+        payload = self.reassembler.add(pkt)
+        if payload is None:
+            return None
+        pkt["full_payload"] = payload
+        self.last_server_rx = time.monotonic()
+        return pkt
+
+    def _update_ack_timeout(self, sample_rtt: float):
+        if sample_rtt <= 0 or sample_rtt > 5.0:
+            return
+        if not self.ack_rtt_init:
+            self.ack_srtt = sample_rtt
+            self.ack_rttvar = sample_rtt / 2.0
+            self.ack_rtt_init = True
+        else:
+            alpha, beta = 0.125, 0.25
+            self.ack_rttvar = (1.0 - beta) * self.ack_rttvar + beta * abs(self.ack_srtt - sample_rtt)
+            self.ack_srtt = (1.0 - alpha) * self.ack_srtt + alpha * sample_rtt
+        self.ack_timeout = max(0.10, min(0.60, self.ack_srtt + 4.0 * self.ack_rttvar))
