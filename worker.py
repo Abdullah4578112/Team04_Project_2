@@ -167,3 +167,66 @@ class RJDAPWorker:
                 elif pkt["msg_type"] == MSG_SHUTDOWN:
                     self.running = False
                     return
+
+    def run(self):
+        try:
+            self.join()
+            self.session_start = time.monotonic()
+            self.last_server_rx = time.monotonic()
+            last_hb = 0.0
+
+            while self.running:
+                now = time.monotonic()
+                if now - last_hb >= 0.10:
+                    self._send(MSG_HEARTBEAT, flags=FLAG_READY, payload=struct.pack("!I", self.tasks_executed))
+                    last_hb = now
+
+                if self.queued_dispatch:
+                    pkt = self.queued_dispatch.popleft()
+                else:
+                    pkt = self._recv_one()
+
+                if not pkt:
+                    if now - self.last_server_rx > 6.0 and self.tasks_executed > 0:
+                        print(f"[{self.name}] Server silent timeout; exiting cleanly.")
+                        break
+                    continue
+
+                if pkt["msg_type"] == MSG_SHUTDOWN:
+                    print(f"[{self.name}] Shutdown. Tasks={self.tasks_executed}")
+                    break
+                elif pkt["msg_type"] == MSG_TASK_DISPATCH:
+                    self._process_dispatch(pkt)
+
+            self._write_metrics()
+        finally:
+            self.logger.close()
+            self.sock.close()
+
+    def _write_metrics(self):
+        total_session = max(0.0, time.monotonic() - self.session_start)
+        idle_sec = max(0.0, total_session - self.compute_time_sec)
+        path = os.path.join(self.log_dir, f"worker_{self.name}_metrics.csv")
+        with open(path, "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["worker_name", "worker_id", "tasks_executed", "worker_idle_time_ms", "worker_compute_time_ms"])
+            w.writerow([
+                self.name, self.worker_id, self.tasks_executed,
+                f"{idle_sec * 1000.0:.3f}", f"{self.compute_time_sec * 1000.0:.3f}",
+            ])
+
+
+def main():
+    p = argparse.ArgumentParser(description="TEAM04-RJDAP Compute Worker")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=9000)
+    p.add_argument("--name", default="worker1")
+    p.add_argument("--seed", type=int, default=101)
+    p.add_argument("--log-dir", default="logs")
+    args = p.parse_args()
+
+    RJDAPWorker(args.host, args.port, args.name, args.seed, args.log_dir).run()
+
+
+if __name__ == "__main__":
+    main()
