@@ -25,3 +25,35 @@ def main():
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         log_dir = os.path.join("logs", f"{args.scenario}_{stamp}_seed{args.seed}")
     os.makedirs(log_dir, exist_ok=True)
+
+    py = sys.executable
+    srv_proc = subprocess.Popen([
+        py, "server.py",
+        "--host", "127.0.0.1", "--port", str(args.port),
+        "--tasks", str(args.tasks), "--min-workers", str(args.workers),
+        "--seed", str(args.seed), "--frag-every", str(args.frag_every),
+        "--log-dir", log_dir,
+    ])
+    time.sleep(0.3)
+
+    worker_procs = []
+    for i in range(1, args.workers + 1):
+        worker_procs.append(subprocess.Popen([
+            py, "worker.py",
+            "--host", "127.0.0.1", "--port", str(args.port),
+            "--name", f"worker{i}", "--seed", str(args.seed + i),
+            "--log-dir", log_dir,
+        ]))
+
+    if args.scenario == "worker_crash":
+        time.sleep(0.25)
+        if worker_procs[0].poll() is None:
+            worker_procs[0].kill()
+            print(f"[Runner] Hard-killed worker1 (PID={worker_procs[0].pid}) during execution")
+
+    srv_rc = srv_proc.wait()
+    for wp in worker_procs:
+        try:
+            wp.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            wp.terminate()
