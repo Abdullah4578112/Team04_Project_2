@@ -57,3 +57,41 @@ def main():
             wp.wait(timeout=10)
         except subprocess.TimeoutExpired:
             wp.terminate()
+
+    with open(os.path.join(log_dir, "server_metrics.csv"), encoding="utf-8") as f:
+        sm = list(csv.DictReader(f))[0]
+
+    idle_vals = []
+    for wf in sorted(glob.glob(os.path.join(log_dir, "worker_*_metrics.csv"))):
+        with open(wf, encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+            if rows:
+                idle_vals.append(float(rows[0]["worker_idle_time_ms"]))
+    mean_idle_ms = sum(idle_vals) / len(idle_vals) if idle_vals else 0.0
+
+    run_csv = os.path.join(log_dir, "run_metrics.csv")
+    with open(run_csv, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow([
+            "scenario", "seed", "completed_tasks", "num_tasks",
+            "total_completion_time_ms", "reassigned_task_count",
+            "duplicate_results_dropped", "worker_idle_time_ms",
+        ])
+        w.writerow([
+            args.scenario, args.seed, sm["completed_tasks"], sm["num_tasks"],
+            sm["total_completion_time_ms"], sm["reassigned_task_count"],
+            sm["duplicate_results_dropped"], f"{mean_idle_ms:.3f}",
+        ])
+
+    print(
+        f"[{args.scenario}] seed={args.seed} rc={srv_rc} "
+        f"tasks={sm['completed_tasks']}/{sm['num_tasks']} "
+        f"time={sm['total_completion_time_ms']}ms "
+        f"reassigned={sm['reassigned_task_count']} "
+        f"dup_dropped={sm['duplicate_results_dropped']} "
+        f"mean_idle={mean_idle_ms:.2f}ms"
+    )
+
+
+if __name__ == "__main__":
+    main()
