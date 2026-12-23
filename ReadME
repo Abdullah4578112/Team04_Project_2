@@ -1,5 +1,5 @@
-TEAM04(RJDAP) — Project 2: Distributed Fleet Defense (Phase 1 Prototype)
-========================================================================
+TEAM04-RJDAP — Project 2: Distributed Fleet Defense (Phase 3 Final)
+===================================================================
 
 Team Members
 ------------
@@ -9,18 +9,70 @@ Team Members
 - Abdelaziz Gamal Mohamed Hammad Al Azab (24P0202)
 - Ahmed Mohamed Ali Abdelhamed Abdelrahim (24P0021)
 
-Automated Run ('Baseline local': 1 Server + 4 Workers, 1,000 Tasks)
--------------------------------------------------------------------
-    python run_baseline.py
+Code Repository (with Commit History)
+-------------------------------------
+[PASTE YOUR GITHUB / GIT REPO LINK HERE]
 
-Logs & Output
--------------
-All packet logs and completion metrics will be saved under:
-    logs/baseline_<timestamp>_seed<seed>/
-      - packets_server.csv
-      - packets_worker1.csv ... packets_worker4.csv
-      - server_metrics.csv
+Final Demo Video Link (<= 10 min, Anyone with the link can view)
+----------------------------------------------------------------
+[PASTE YOUR FINAL DEMO VIDEO LINK HERE]
 
-Phase 1 Demo Video Link (Anyone with the link can view)
--------------------------------------------------------
-https://drive.google.com/drive/folders/1E4qKCsD4JPzF_xnqk_rbPtyS9SMPhleU?usp=sharing
+Environment & Dependencies
+--------------------------
+- Language   : Python 3.12 (protocol code uses standard library only)
+- Transport  : UDP only (SOCK_DGRAM)
+- Linux VM   : Ubuntu Linux (VirtualBox) with iproute2 (tc netem) and tcpdump
+  (Note for Windows: WSL2's default kernel lacks tc netem; use a Linux VM
+   for automated netem tests.)
+- Plotting   : matplotlib (used only offline in generate_plots.py)
+
+Install Dependencies (Ubuntu/Linux):
+    sudo apt update && sudo apt install -y iproute2 tcpdump python3 python3-matplotlib
+
+Project Structure
+-----------------
+- protocol.py                : 20-byte binary header (!BBHIBBHII), CRC32, fragmentation, CSV logger
+- server.py                  : Command Hub (heartbeats, EWMA timeouts, duplicate suppression)
+- worker.py                  : Compute Node (join, heartbeats, SHA-256 loop, adaptive ACK timer)
+- run_scenario.py            : Runs one reproducible trial (baseline, worker_crash, severe_loss, delayed_acks)
+- aggregate_results.py       : Computes min / median / max across 5 runs
+- run_experiments.sh         : Automates 4 scenarios x 5 runs + tc netem + tcpdump .pcap capture
+- generate_plots.py          : Generates all 4 PNG plots from CSV outputs into plots/
+- netem_commands.txt         : Exact tc netem commands used
+- plots/                     : 4 generated PNG graphs used in the report and slides
+- results_phase2_20261219_203711/ : All 20 runs (logs, CSVs, 8 trace.pcap, summary_min_median_max.csv)
+- docs/
+    - mini_rfc_final.pdf         : Final Mini-RFC (Sections 1–9 + Appendix)
+    - technical_report.pdf       : Technical Evaluation Report (methodology, plots, variance, limitations)
+    - presentation_slides.pdf    : Presentation Slides (9 slides)
+
+How to Run Locally
+------------------
+1. Single Scenario (Windows or Linux):
+    python3 run_scenario.py --scenario baseline --seed 42
+    python3 run_scenario.py --scenario worker_crash --seed 42
+   (Use `python` instead of `python3` on Windows.)
+
+2. Full Automated Suite on Linux (4 scenarios x 5 runs + .pcap captures):
+    sed -i 's/\r$//' run_experiments.sh
+    chmod +x run_experiments.sh
+    ./run_experiments.sh lo 9000
+
+3. Reproduce Plots from CSVs:
+    python3 generate_plots.py results_phase2_20261219_203711
+
+netem Commands Used (Linux interface: lo)
+-----------------------------------------
+- Baseline (LAN):
+    (none)
+- Worker Crash:
+    (none; worker1 is hard-killed mid-execution with SIGKILL)
+- Severe Loss (10% packet loss):
+    sudo tc qdisc add dev lo root netem loss 10%
+- Delayed ACKs (150 ms delay on Server outbound UDP sport 9000):
+    sudo tc qdisc add dev lo root handle 1: prio bands 3
+    sudo tc qdisc add dev lo parent 1:3 handle 30: netem delay 150ms
+    sudo tc filter add dev lo protocol ip parent 1:0 prio 3 u32 \
+        match ip protocol 17 0xff match ip sport 9000 0xffff flowid 1:3
+- Remove netem rules:
+    sudo tc qdisc del dev lo root
